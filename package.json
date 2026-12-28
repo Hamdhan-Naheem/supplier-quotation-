@@ -1,0 +1,24 @@
+{
+  "name": "quotation-rag",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.ts",
+    "typecheck": "tsc --noEmit --allowImportingTsExtensions --strict --module nodenext --target es2023 --lib es2023 --types node src/index.ts src/db/check.ts prisma.config.ts",
+    "db:check": "node --env-file-if-exists=.env src/db/check.ts",
+    "db:migrate": "prisma migrate deploy",
+    "db:migrate:dev": "prisma migrate dev"
+  },
+  "dependencies": {
+    "express": "5.2.1",
+    "pg": "8.23.0"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "26.6.12",
+    "typescript": "5.9.3",
+    "@types/pg": "8.23.1",
+    "prisma": "7.10.0"
+  }
+}
