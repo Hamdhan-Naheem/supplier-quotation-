@@ -3,8 +3,36 @@ datasource db {
 }
 
 model Organization {
-  id   String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name String
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String
+  memberships Membership[]
 
   @@map("organizations")
+}
+
+model User {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  displayName String       @map("display_name")
+  memberships Membership[]
+
+  @@map("users")
+}
+
+model Membership {
+  userId         String         @map("user_id") @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  role           MembershipRole
+  user           User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@id([userId, organizationId])
+  @@index([organizationId])
+  @@map("memberships")
+}
+
+enum MembershipRole {
+  ADMIN @map("admin")
+  BUYER @map("buyer")
+
+  @@map("membership_role")
 }

@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "start": "node src/index.ts",
-    "typecheck": "tsc --noEmit --allowImportingTsExtensions --strict --module nodenext --target es2023 --lib es2023 --types node src/index.ts src/db/check.ts prisma.config.ts",
+    "typecheck": "tsc --noEmit --allowImportingTsExtensions --strict --module nodenext --target es2023 --lib es2023 --types node src/index.ts src/db/check.ts src/auth/check.ts prisma.config.ts",
     "db:check": "node --env-file-if-exists=.env src/db/check.ts",
     "db:migrate": "prisma migrate deploy",
-    "db:migrate:dev": "prisma migrate dev"
+    "db:migrate:dev": "prisma migrate dev",
+    "auth:check": "node --env-file-if-exists=.env src/auth/check.ts"
   },
   "dependencies": {
     "express": "5.2.1",
