@@ -3,17 +3,19 @@ datasource db {
 }
 
 model Organization {
-  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name        String
-  memberships Membership[]
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name             String
+  memberships      Membership[]
+  purchaseRequests PurchaseRequest[]
 
   @@map("organizations")
 }
 
 model User {
-  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  displayName String       @map("display_name")
-  memberships Membership[]
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  displayName      String            @map("display_name")
+  memberships      Membership[]
+  purchaseRequests PurchaseRequest[]
 
   @@map("users")
 }
@@ -35,4 +37,42 @@ enum MembershipRole {
   BUYER @map("buyer")
 
   @@map("membership_role")
+}
+
+model PurchaseRequest {
+  id                   String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId       String        @map("organization_id") @db.Uuid
+  createdBy            String        @map("created_by") @db.Uuid
+  title                String
+  currency             String?       @db.VarChar(3)
+  requirementsRevision Int           @default(1) @map("requirements_revision")
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization         Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  creator              User          @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  requirements         Requirement[]
+
+  @@index([organizationId])
+  @@index([createdBy])
+  @@map("purchase_requests")
+}
+
+model Requirement {
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  purchaseRequestId String              @map("purchase_request_id") @db.Uuid
+  field             String
+  operator          String
+  expectedValue     Json                @map("expected_value") @db.JsonB
+  unit              String?
+  priority          RequirementPriority
+  purchaseRequest   PurchaseRequest     @relation(fields: [purchaseRequestId], references: [id], onDelete: Restrict)
+
+  @@index([purchaseRequestId])
+  @@map("requirements")
+}
+
+enum RequirementPriority {
+  MANDATORY @map("mandatory")
+  PREFERRED @map("preferred")
+
+  @@map("requirement_priority")
 }

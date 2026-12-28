@@ -10,12 +10,16 @@ type OrganizationMembership = {
 
 const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
+export function isUuid(value: string): boolean {
+  return uuidPattern.test(value);
+}
+
 export async function findOrganizationMembership(
   database: Pick<Pool, "query">,
   actor: AuthenticatedActor,
   organizationId: string,
 ): Promise<OrganizationMembership | null> {
-  if (!uuidPattern.test(actor.userId) || !uuidPattern.test(organizationId)) {
+  if (!isUuid(actor.userId) || !isUuid(organizationId)) {
     return null;
   }
 
