@@ -53,6 +53,8 @@ model PurchaseRequest {
   creator              User          @relation(fields: [createdBy], references: [id], onDelete: Restrict)
   requirements         Requirement[]
 
+  quotes                Quote[]
+
   @@index([organizationId])
   @@index([createdBy])
   @@map("purchase_requests")
@@ -102,4 +104,76 @@ enum IdempotencyState {
   COMPLETED @map("completed")
 
   @@map("idempotency_state")
+}
+
+model Quote {
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  purchaseRequestId String          @map("purchase_request_id") @db.Uuid
+  supplierName      String          @map("supplier_name")
+  supplierReference String?        @map("supplier_reference")
+  purchaseRequest   PurchaseRequest @relation(fields: [purchaseRequestId], references: [id], onDelete: Restrict)
+  versions          QuoteVersion[]
+
+  @@index([purchaseRequestId])
+  @@map("quotes")
+}
+
+model QuoteVersion {
+  id                   String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quoteId              String             @map("quote_id") @db.Uuid
+  versionNumber        Int                @map("version_number")
+  supersedesVersionId  String?            @map("supersedes_version_id") @db.Uuid
+  fileKey              String             @map("file_key")
+  contentHash          String             @map("content_hash") @db.VarChar(64)
+  status               QuoteVersionStatus @default(PROCESSING)
+  issueDetails         Json?              @map("issue_details") @db.JsonB
+  factsRevision        Int                @default(0) @map("facts_revision")
+  processingGeneration Int               @default(1) @map("processing_generation")
+  issuedAt             DateTime?          @map("issued_at") @db.Date
+  validUntil           DateTime?          @map("valid_until") @db.Date
+  quote                Quote              @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  supersedes           QuoteVersion?      @relation("QuoteRevision", fields: [supersedesVersionId, quoteId], references: [id, quoteId], onDelete: Restrict, onUpdate: Restrict)
+  revisions            QuoteVersion[]     @relation("QuoteRevision")
+  processingJobs       ProcessingJob[]
+
+  @@unique([quoteId, versionNumber])
+  @@unique([id, quoteId])
+  @@index([supersedesVersionId, quoteId])
+  @@map("quote_versions")
+}
+
+enum QuoteVersionStatus {
+  PROCESSING   @map("processing")
+  READY        @map("ready")
+  NEEDS_REVIEW @map("needs_review")
+  FAILED       @map("failed")
+
+  @@map("quote_version_status")
+}
+
+model ProcessingJob {
+  id             String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quoteVersionId String             @map("quote_version_id") @db.Uuid
+  generation     Int
+  state          ProcessingJobState @default(QUEUED)
+  attemptCount   Int                @default(0) @map("attempt_count")
+  nextAttemptAt  DateTime           @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  leaseOwner     String?            @map("lease_owner")
+  leaseExpiresAt DateTime?          @map("lease_expires_at") @db.Timestamptz(6)
+  lastError      Json?              @map("last_error") @db.JsonB
+  quoteVersion   QuoteVersion       @relation(fields: [quoteVersionId], references: [id], onDelete: Restrict)
+
+  // PostgreSQL uses a partial unique index for queued and running jobs.
+  @@index([quoteVersionId, generation])
+  @@index([state, nextAttemptAt])
+  @@map("processing_jobs")
+}
+
+enum ProcessingJobState {
+  QUEUED    @map("queued")
+  RUNNING   @map("running")
+  COMPLETED @map("completed")
+  FAILED    @map("failed")
+
+  @@map("processing_job_state")
 }
