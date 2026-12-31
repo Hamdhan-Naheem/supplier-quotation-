@@ -3,19 +3,21 @@ datasource db {
 }
 
 model Organization {
-  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name             String
-  memberships      Membership[]
-  purchaseRequests PurchaseRequest[]
+  id                 String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name               String
+  memberships        Membership[]
+  purchaseRequests   PurchaseRequest[]
+  idempotencyRecords IdempotencyRecord[]
 
   @@map("organizations")
 }
 
 model User {
-  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  displayName      String            @map("display_name")
-  memberships      Membership[]
-  purchaseRequests PurchaseRequest[]
+  id                 String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  displayName        String            @map("display_name")
+  memberships        Membership[]
+  purchaseRequests   PurchaseRequest[]
+  idempotencyRecords IdempotencyRecord[]
 
   @@map("users")
 }
@@ -75,4 +77,29 @@ enum RequirementPriority {
   PREFERRED @map("preferred")
 
   @@map("requirement_priority")
+}
+
+model IdempotencyRecord {
+  organizationId     String           @map("organization_id") @db.Uuid
+  userId             String           @map("user_id") @db.Uuid
+  operation          String           @db.VarChar(64)
+  key                String           @map("idempotency_key") @db.VarChar(128)
+  requestFingerprint String           @map("request_fingerprint") @db.VarChar(64)
+  result             Json?            @db.JsonB
+  state              IdempotencyState @default(PENDING)
+  expiresAt          DateTime         @map("expires_at") @db.Timestamptz(6)
+  organization       Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, userId, operation, key])
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("idempotency_records")
+}
+
+enum IdempotencyState {
+  PENDING   @map("pending")
+  COMPLETED @map("completed")
+
+  @@map("idempotency_state")
 }

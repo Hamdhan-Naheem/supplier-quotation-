@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import express, { type ErrorRequestHandler, type Response } from "express";
 import type { Pool } from "pg";
 import { isUuid, type AuthenticatedActor } from "../auth/organization-access.ts";
+import { createIdempotentPurchaseRequest } from "./idempotency.ts";
 import { createPurchaseRequest } from "./storage.ts";
 import { validatePurchaseRequest } from "./validation.ts";
 
@@ -30,7 +31,7 @@ const handleJsonError: ErrorRequestHandler = (error: unknown, _request, response
 
 export function createPurchaseRequestsRouter(
   actor: AuthenticatedActor | null,
-  getDatabase: () => Pick<Pool, "query">,
+  getDatabase: () => Pick<Pool, "query" | "connect">,
 ) {
   const router = express.Router();
 
@@ -66,6 +67,12 @@ export function createPurchaseRequestsRouter(
         return;
       }
 
+      const key = request.get("Idempotency-Key");
+      if (key !== undefined && !/^[A-Za-z0-9._:-]{1,128}$/.test(key)) {
+        sendError(response, 400, "INVALID_INPUT", "Use 1 to 128 letters, digits, periods, underscores, colons, or hyphens.", "Idempotency-Key");
+        return;
+      }
+
       const result = validatePurchaseRequest(request.body);
       if (!result.ok) {
         sendError(response, 400, "INVALID_INPUT", result.message, result.field);
@@ -73,13 +80,23 @@ export function createPurchaseRequestsRouter(
       }
 
       try {
-        const created = await createPurchaseRequest(getDatabase(), actor, organizationId, result.value);
-        if (!created) {
+        const database = getDatabase();
+        const outcome = key === undefined
+          ? { result: await createPurchaseRequest(database, actor, organizationId, result.value), replayed: false }
+          : await createIdempotentPurchaseRequest(database, actor, organizationId, key, result.value);
+        if ("conflict" in outcome) {
+          sendError(response, 409, "IDEMPOTENCY_CONFLICT", "This key was already used with different input.", "Idempotency-Key");
+          return;
+        }
+        if (!outcome.result) {
           sendError(response, 403, "FORBIDDEN", "You do not have access to this organization.");
           return;
         }
 
-        response.status(201).json(created);
+        if (outcome.replayed) {
+          response.set("Idempotency-Replayed", "true");
+        }
+        response.status(201).json(outcome.result);
       } catch {
         console.error("Purchase request storage failed.", { requestId: response.locals.requestId });
         sendError(response, 503, "STORAGE_UNAVAILABLE", "Purchase request storage is unavailable.");

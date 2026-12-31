@@ -15,7 +15,7 @@ export type PurchaseRequestInput = {
   requirements: readonly RequirementInput[];
 };
 
-type PurchaseRequestSummary = {
+export type PurchaseRequestSummary = {
   purchaseRequestId: string;
   requirementsRevision: number;
 };
