@@ -32,6 +32,11 @@ export type QuoteVersionStatus = {
   reviewIssues: ReviewIssue[];
 };
 
+const scopedVersionSource = `FROM quote_versions AS version
+     JOIN quotes AS quote ON quote.id = version.quote_id
+     JOIN purchase_requests AS request ON request.id = quote.purchase_request_id AND request.organization_id = $2
+     JOIN memberships AS membership ON membership.organization_id = request.organization_id AND membership.user_id = $3`;
+
 function publicReviewIssues(details: unknown): ReviewIssue[] {
   if (!Array.isArray(details)) {
     return [];
@@ -59,10 +64,7 @@ export async function readQuoteVersionStatus(
     `SELECT version.id AS "quoteVersionId", quote.id AS "quoteId", version.version_number AS "versionNumber",
             version.status, version.issue_details AS "issueDetails", job.state AS "jobState",
             job.attempt_count AS "attemptCount", job.next_attempt_at AS "nextAttemptAt"
-     FROM quote_versions AS version
-     JOIN quotes AS quote ON quote.id = version.quote_id
-     JOIN purchase_requests AS request ON request.id = quote.purchase_request_id
-     JOIN memberships AS membership ON membership.organization_id = request.organization_id
+     ${scopedVersionSource}
      LEFT JOIN LATERAL (
        SELECT state, attempt_count, next_attempt_at
        FROM processing_jobs
@@ -70,7 +72,7 @@ export async function readQuoteVersionStatus(
        ORDER BY (state IN ('queued', 'running')) DESC, next_attempt_at DESC, id DESC
        LIMIT 1
      ) AS job ON TRUE
-     WHERE version.id = $1 AND request.organization_id = $2 AND membership.user_id = $3`,
+     WHERE version.id = $1`,
     [versionId, organizationId, actor.userId],
   );
   if (!version) {
@@ -84,4 +86,19 @@ export async function readQuoteVersionStatus(
     nextAttemptAt: jobState === "queued" ? nextAttemptAt?.toISOString() ?? null : null,
   };
   return { quoteVersionId, quoteId, versionNumber, status: statusLabels[status], progress, reviewIssues: publicReviewIssues(issueDetails) };
+}
+
+export async function readQuoteVersionOriginal(
+  database: Pick<Pool, "query">,
+  actor: AuthenticatedActor,
+  organizationId: string,
+  versionId: string,
+): Promise<{ fileKey: string; versionNumber: number } | null> {
+  const { rows: [version] } = await database.query<{ fileKey: string; versionNumber: number }>(
+    `SELECT version.file_key AS "fileKey", version.version_number AS "versionNumber"
+     ${scopedVersionSource}
+     WHERE version.id = $1`,
+    [versionId, organizationId, actor.userId],
+  );
+  return version ?? null;
 }

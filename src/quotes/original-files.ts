@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, open, rm } from "node:fs/promises";
+import { lstat, mkdir, open, rm, type FileHandle } from "node:fs/promises";
+import { homedir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { inflateRawSync } from "node:zlib";
 
@@ -24,6 +25,11 @@ type SavedOriginal = {
   ok: true;
   fileKey: string;
   contentHash: string;
+};
+
+type OpenOriginal = {
+  file: FileHandle;
+  size: bigint;
 };
 
 export type ValidatedQuoteOriginal = {
@@ -188,9 +194,55 @@ export async function saveQuoteOriginal(upload: QuoteUpload, options: StorageOpt
 }
 
 export async function removeQuoteOriginal(directory: string, fileKey: string): Promise<void> {
-  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.(?:pdf|docx)$/.test(fileKey)) {
+  const path = quoteOriginalPath(directory, fileKey);
+  if (!path) {
     throw new Error("Invalid quotation storage key.");
   }
 
-  await rm(join(resolve(directory), fileKey), { force: true });
+  await rm(path, { force: true });
+}
+
+export function getQuoteOriginalsDirectory(): string {
+  return process.env.QUOTE_ORIGINALS_DIRECTORY?.trim() || join(homedir(), ".supplier-quotation", "originals");
+}
+
+function quoteOriginalPath(directory: string, fileKey: string): string | null {
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.(?:pdf|docx)$/.test(fileKey)) {
+    return null;
+  }
+  return join(resolve(directory), fileKey);
+}
+
+export async function openQuoteOriginal(directory: string, fileKey: string): Promise<OpenOriginal | null> {
+  const path = quoteOriginalPath(directory, fileKey);
+  if (!path) {
+    return null;
+  }
+
+  try {
+    const entry = await lstat(path, { bigint: true });
+    if (!entry.isFile()) {
+      return null;
+    }
+
+    const file = await open(path, "r");
+    try {
+      // Check the opened handle against the regular file we inspected before opening it.
+      const opened = await file.stat({ bigint: true });
+      if (!opened.isFile() || opened.dev !== entry.dev || opened.ino !== entry.ino) {
+        await file.close();
+        return null;
+      }
+      return { file, size: opened.size };
+    } catch (error) {
+      await file.close().catch(() => undefined);
+      throw error;
+    }
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error &&
+        (error.code === "ENOENT" || error.code === "ENOTDIR")) {
+      return null;
+    }
+    throw error;
+  }
 }
