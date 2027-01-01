@@ -3,7 +3,12 @@ import type { Pool } from "pg";
 import type { AuthenticatedActor } from "../auth/organization-access.ts";
 import { claimIdempotencyKey, completeIdempotencyKey } from "../db/idempotency.ts";
 import { removeQuoteOriginal, storeQuoteOriginal, type ValidatedQuoteOriginal } from "./original-files.ts";
-import { createQuoteWithProcessingJob, type SavedQuote } from "./storage.ts";
+import {
+  createQuoteRevisionWithProcessingJob,
+  createQuoteWithProcessingJob,
+  lockQuoteRevisionTarget,
+  type SavedQuote,
+} from "./storage.ts";
 
 export type AcceptedQuoteUpload = SavedQuote & { status: "Processing" };
 
@@ -14,11 +19,14 @@ type UploadInput = {
   original: ValidatedQuoteOriginal;
   storageDirectory: string;
   idempotencyKey?: string;
+  supersedesQuoteVersionId?: string;
 };
+
+export type UploadRejection = "not_found" | "conflict" | "version_not_found" | "version_superseded" | "supplier_mismatch";
 
 type UploadOutcome =
   | { state: "accepted"; result: AcceptedQuoteUpload; replayed: boolean }
-  | { state: "not_found" | "conflict" };
+  | { state: UploadRejection };
 
 export async function uploadQuote(
   database: Pick<Pool, "connect">,
@@ -52,8 +60,12 @@ export async function uploadQuote(
       key: input.idempotencyKey,
     };
     if (scope) {
+      const fingerprintParts = [request.id, input.supplierName, input.original.extension, input.original.contentHash];
+      if (input.supersedesQuoteVersionId) {
+        fingerprintParts.push(input.supersedesQuoteVersionId.toLowerCase());
+      }
       const fingerprint = createHash("sha256")
-        .update(JSON.stringify([request.id, input.supplierName, input.original.extension, input.original.contentHash]))
+        .update(JSON.stringify(fingerprintParts))
         .digest("hex");
       const claim = await claimIdempotencyKey<AcceptedQuoteUpload>(client, scope, fingerprint);
       if (claim.state !== "claimed") {
@@ -65,13 +77,28 @@ export async function uploadQuote(
       }
     }
 
+    const supersedesId = input.supersedesQuoteVersionId;
+    const revision = supersedesId ? await lockQuoteRevisionTarget(client, request.id, supersedesId) : null;
+    if (supersedesId) {
+      if (!revision) {
+        await client.query("ROLLBACK");
+        return { state: "version_not_found" };
+      }
+      if (!revision.isLatest || revision.supplierName !== input.supplierName) {
+        await client.query("ROLLBACK");
+        return { state: revision.isLatest ? "supplier_mismatch" : "version_superseded" };
+      }
+    }
+
     const original = await storeQuoteOriginal(input.original, input.storageDirectory);
     fileKey = original.fileKey;
-    const quote = await createQuoteWithProcessingJob(client, actor, request.organizationId, request.id, {
-      supplierName: input.supplierName,
-      fileKey,
-      contentHash: original.contentHash,
-    });
+    const storedFile = { fileKey, contentHash: original.contentHash };
+    const quote = revision
+      ? await createQuoteRevisionWithProcessingJob(client, revision, storedFile)
+      : await createQuoteWithProcessingJob(client, actor, request.organizationId, request.id, {
+        ...storedFile,
+        supplierName: input.supplierName,
+      });
     if (!quote) {
       throw new Error("Could not save the authorized quotation.");
     }

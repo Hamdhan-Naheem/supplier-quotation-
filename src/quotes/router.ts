@@ -5,7 +5,7 @@ import express, { type ErrorRequestHandler, type Response } from "express";
 import type { Pool } from "pg";
 import { isUuid, type AuthenticatedActor } from "../auth/organization-access.ts";
 import { validateQuoteOriginal } from "./original-files.ts";
-import { uploadQuote } from "./upload.ts";
+import { uploadQuote, type UploadRejection } from "./upload.ts";
 
 type UploadOptions = {
   directory: string;
@@ -19,6 +19,34 @@ type UploadRequest = {
 };
 
 const multipartOverhead = 16 * 1024;
+const uploadFields = new Set(["supplierName", "file", "supersedesQuoteVersionId"]);
+const uploadFailures: Record<UploadRejection, { status: number; code: string; message: string; field?: string }> = {
+  not_found: { status: 404, code: "PURCHASE_REQUEST_NOT_FOUND", message: "Purchase request not found." },
+  conflict: {
+    status: 409,
+    code: "IDEMPOTENCY_CONFLICT",
+    message: "This key was already used with different input.",
+    field: "Idempotency-Key",
+  },
+  version_not_found: {
+    status: 404,
+    code: "QUOTE_VERSION_NOT_FOUND",
+    message: "Quote version not found for this purchase request.",
+    field: "supersedesQuoteVersionId",
+  },
+  version_superseded: {
+    status: 409,
+    code: "QUOTE_VERSION_SUPERSEDED",
+    message: "This version has already been superseded. Revise the latest version.",
+    field: "supersedesQuoteVersionId",
+  },
+  supplier_mismatch: {
+    status: 409,
+    code: "QUOTE_SUPPLIER_MISMATCH",
+    message: "Use the supplier name of the quote being revised.",
+    field: "supplierName",
+  },
+};
 
 function defaultUploadOptions(): UploadOptions {
   return {
@@ -121,14 +149,21 @@ export function createQuoteUploadsRouter(
         return;
       }
 
-      if ([...form.keys()].some((field) => field !== "supplierName" && field !== "file")) {
-        sendError(response, 400, "INVALID_INPUT", "Send the supplierName and file fields.", "body");
+      if ([...form.keys()].some((field) => !uploadFields.has(field))) {
+        sendError(response, 400, "INVALID_INPUT", "Send supplierName, file, and optionally supersedesQuoteVersionId.", "body");
         return;
       }
 
       const supplierName = form.get("supplierName");
       if (form.getAll("supplierName").length !== 1 || typeof supplierName !== "string" || !supplierName.trim() || supplierName.includes("\0")) {
         sendError(response, 400, "INVALID_INPUT", "Send one nonblank supplier name.", "supplierName");
+        return;
+      }
+
+      const supersedes = form.get("supersedesQuoteVersionId");
+      if (form.getAll("supersedesQuoteVersionId").length > 1 ||
+          (supersedes !== null && (typeof supersedes !== "string" || !isUuid(supersedes)))) {
+        sendError(response, 400, "INVALID_INPUT", "Send one valid quote version ID.", "supersedesQuoteVersionId");
         return;
       }
 
@@ -153,6 +188,7 @@ export function createQuoteUploadsRouter(
         const outcome = await uploadQuote(getDatabase(), actor, {
           ...uploadRequest,
           supplierName: supplierName.trim(),
+          supersedesQuoteVersionId: supersedes ?? undefined,
           original,
           storageDirectory: options.directory,
         });
@@ -161,10 +197,9 @@ export function createQuoteUploadsRouter(
             response.set("Idempotency-Replayed", "true");
           }
           response.status(202).json(outcome.result);
-        } else if (outcome.state === "conflict") {
-          sendError(response, 409, "IDEMPOTENCY_CONFLICT", "This key was already used with different input.", "Idempotency-Key");
         } else {
-          sendError(response, 404, "PURCHASE_REQUEST_NOT_FOUND", "Purchase request not found.");
+          const { status, code, message, field } = uploadFailures[outcome.state];
+          sendError(response, status, code, message, field);
         }
       } catch {
         console.error("Quote upload storage failed.", { requestId: response.locals.requestId });
