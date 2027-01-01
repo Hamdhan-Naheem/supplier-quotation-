@@ -128,6 +128,7 @@ model QuoteVersion {
   status               QuoteVersionStatus @default(PROCESSING)
   issueDetails         Json?              @map("issue_details") @db.JsonB
   factsRevision        Int                @default(0) @map("facts_revision")
+  extractionFingerprint String?          @map("extraction_fingerprint") @db.VarChar(64)
   processingGeneration Int               @default(1) @map("processing_generation")
   issuedAt             DateTime?          @map("issued_at") @db.Date
   validUntil           DateTime?          @map("valid_until") @db.Date
@@ -135,11 +136,79 @@ model QuoteVersion {
   supersedes           QuoteVersion?      @relation("QuoteRevision", fields: [supersedesVersionId, quoteId], references: [id, quoteId], onDelete: Restrict, onUpdate: Restrict)
   revisions            QuoteVersion[]     @relation("QuoteRevision")
   processingJobs       ProcessingJob[]
+  documentBlocks       DocumentBlock[]
+  lineItems            LineItem[]
+  facts                QuoteFact[]
 
   @@unique([quoteId, versionNumber])
   @@unique([id, quoteId])
   @@index([supersedesVersionId, quoteId])
   @@map("quote_versions")
+}
+
+model DocumentBlock {
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quoteVersionId   String       @map("quote_version_id") @db.Uuid
+  generation       Int
+  position         Int
+  blockType        String       @map("block_type")
+  content          Json         @db.JsonB
+  sourceLocator    Json         @map("source_locator") @db.JsonB
+  quoteVersion     QuoteVersion @relation(fields: [quoteVersionId], references: [id], onDelete: Restrict)
+  lineItems        LineItem[]
+  facts            QuoteFact[]
+
+  @@unique([quoteVersionId, generation, position])
+  @@unique([id, quoteVersionId, generation])
+  @@map("document_blocks")
+}
+
+model LineItem {
+  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quoteVersionId   String        @map("quote_version_id") @db.Uuid
+  generation       Int
+  documentBlockId  String        @map("document_block_id") @db.Uuid
+  rowNumber        Int           @map("row_number")
+  modelName        String        @map("model_name")
+  sourceLocator    Json          @map("source_locator") @db.JsonB
+  quoteVersion     QuoteVersion  @relation(fields: [quoteVersionId], references: [id], onDelete: Restrict)
+  documentBlock    DocumentBlock @relation(fields: [documentBlockId, quoteVersionId, generation], references: [id, quoteVersionId, generation], onDelete: Cascade)
+  facts            QuoteFact[]
+
+  @@unique([documentBlockId, rowNumber])
+  @@unique([id, quoteVersionId, generation])
+  @@index([quoteVersionId, generation])
+  @@map("line_items")
+}
+
+model QuoteFact {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quoteVersionId   String            @map("quote_version_id") @db.Uuid
+  generation       Int
+  documentBlockId  String            @map("document_block_id") @db.Uuid
+  lineItemId       String?           @map("line_item_id") @db.Uuid
+  field            String
+  rawText          String            @map("raw_text")
+  normalizedValue  Json?             @map("normalized_value") @db.JsonB
+  unit             String?
+  currency         String?           @db.VarChar(3)
+  evidenceStatus   QuoteFactEvidence @map("evidence_status")
+  sourceLocator    Json              @map("source_locator") @db.JsonB
+  quoteVersion     QuoteVersion      @relation(fields: [quoteVersionId], references: [id], onDelete: Restrict)
+  documentBlock    DocumentBlock     @relation(fields: [documentBlockId, quoteVersionId, generation], references: [id, quoteVersionId, generation], onDelete: Cascade)
+  lineItem         LineItem?         @relation(fields: [lineItemId, quoteVersionId, generation], references: [id, quoteVersionId, generation], onDelete: Cascade)
+
+  @@index([quoteVersionId, generation, lineItemId, field], map: "quote_facts_version_item_field_idx")
+  @@index([documentBlockId])
+  @@map("quote_facts")
+}
+
+enum QuoteFactEvidence {
+  SUPPORTED   @map("supported")
+  AMBIGUOUS   @map("ambiguous")
+  CONFLICTING @map("conflicting")
+
+  @@map("quote_fact_evidence")
 }
 
 enum QuoteVersionStatus {
