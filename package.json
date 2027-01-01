@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node --env-file-if-exists=.env src/index.ts",
-    "typecheck": "tsc --noEmit --allowImportingTsExtensions --strict --module nodenext --target es2023 --lib es2023 --types node src/index.ts src/db/check.ts src/auth/check.ts src/auth/seed-local-identity.ts src/purchase-requests/check.ts src/documents/blocks.test.ts prisma.config.ts",
+    "typecheck": "tsc --noEmit --allowImportingTsExtensions --strict --module nodenext --target es2023 --lib es2023,dom,dom.iterable --types node src/index.ts src/db/check.ts src/auth/check.ts src/auth/seed-local-identity.ts src/purchase-requests/check.ts src/documents/blocks.test.ts src/documents/pdf.test.ts prisma.config.ts",
     "db:check": "node --env-file-if-exists=.env src/db/check.ts",
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "express": "5.2.1",
+    "pdf-parse": "2.4.5",
     "pg": "8.23.0"
   },
   "devDependencies": {
