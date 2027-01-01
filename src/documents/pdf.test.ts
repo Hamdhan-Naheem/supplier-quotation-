@@ -8,18 +8,47 @@ const products = [
   ["Latitude 5450", "15", "LKR 190,000"],
 ];
 
-function makePdf(pageContents: readonly string[]): Buffer {
+test("T18 flags the PDF page containing an image and preserves its extracted text", async () => {
+  const bytes = makePdf([
+    "BT /F1 12 Tf 80 740 Td (Supplier quotation) Tj ET",
+    "BT /F1 12 Tf 80 740 Td (Total: LKR  245,000.50) Tj ET\nq 240 0 0 240 80 360 cm /ImQuote Do Q",
+  ], true);
+  const { blocks, issues } = await extractQuotePdf({ quoteVersionId, bytes, maxPages: 2 });
+
+  assert.deepEqual(issues.map(({ code, source }) => ({ code, source })), [
+    { code: "PDF_IMAGES_PRESENT", source: { kind: "paragraph", format: "pdf", pageNumber: 2 } },
+  ]);
+  const paragraph = blocks.find((block) =>
+    block.kind === "paragraph" && block.source.format === "pdf" && block.source.pageNumber === 2
+  );
+  assert.ok(paragraph?.kind === "paragraph");
+  assert.equal(paragraph.cleanedText, "Total: LKR 245,000.50");
+});
+
+function makePdf(pageContents: readonly string[], includeImage = false): Buffer {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
   ];
+  let imageResources = "";
+  if (includeImage) {
+    const imageData = "80".repeat(128 * 128) + ">";
+    const imageId = objects.push(
+      "<< /Type /XObject /Subtype /Image /Width 128 /Height 128 /ColorSpace /DeviceGray " +
+        "/BitsPerComponent 8 /Filter /ASCIIHexDecode /Length " + imageData.length + " >>\nstream\n" +
+        imageData + "\nendstream",
+    );
+    imageResources = " /XObject << /ImQuote " + imageId + " 0 R >>";
+  }
+
   const pageReferences: string[] = [];
   for (const content of pageContents) {
     const pageId = objects.length + 1;
     pageReferences.push(String(pageId) + " 0 R");
     objects.push(
-      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> " +
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >>" +
+        imageResources + " >> " +
         "/Contents " + String(pageId + 1) + " 0 R >>",
       "<< /Length " + Buffer.byteLength(content) + " >>\nstream\n" + content + "\nendstream",
     );

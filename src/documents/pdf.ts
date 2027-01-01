@@ -1,5 +1,6 @@
 import { PDFParse } from "pdf-parse";
 import type { DocumentBlock, ExtractedQuoteDocument, ExtractedTableRow, TableBlock, TextSourceLocation } from "./blocks.ts";
+import { cleanDocumentBlocks } from "./cleaning.ts";
 
 type PdfExtractionInput = {
   quoteVersionId: string;
@@ -8,7 +9,7 @@ type PdfExtractionInput = {
 };
 
 type PdfExtractionIssue = {
-  code: "PDF_PAGE_NO_TEXT" | "PDF_TABLE_EXTRACTION_FAILED";
+  code: "PDF_PAGE_NO_TEXT" | "PDF_TABLE_EXTRACTION_FAILED" | "PDF_IMAGES_PRESENT" | "PDF_IMAGE_CHECK_FAILED";
   message: string;
   source: TextSourceLocation;
 };
@@ -105,9 +106,31 @@ export async function extractQuotePdf(input: PdfExtractionInput): Promise<PdfExt
           source: { kind: "paragraph", format: "pdf", pageNumber },
         });
       }
+
+      const source = { kind: "paragraph", format: "pdf", pageNumber } satisfies TextSourceLocation;
+      try {
+        const { pages } = await parser.getImage({
+          partial: [pageNumber],
+          imageBuffer: false,
+          imageDataUrl: false,
+        });
+        if (pages.some((page) => page.images.length > 0)) {
+          issues.push({
+            code: "PDF_IMAGES_PRESENT",
+            message: "This PDF page contains images that may include quotation details. Review the original page.",
+            source,
+          });
+        }
+      } catch {
+        issues.push({
+          code: "PDF_IMAGE_CHECK_FAILED",
+          message: "Could not check this PDF page for images. Review the original page.",
+          source,
+        });
+      }
     }
 
-    return { quoteVersionId: input.quoteVersionId, blocks, issues };
+    return { quoteVersionId: input.quoteVersionId, blocks: cleanDocumentBlocks(blocks), issues };
   } finally {
     await parser.destroy();
   }

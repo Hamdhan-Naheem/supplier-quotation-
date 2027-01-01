@@ -1,5 +1,6 @@
 import mammoth from "mammoth";
 import { defaultTreeAdapter, parseFragment, type DefaultTreeAdapterTypes } from "parse5";
+import { cleanDocumentBlocks } from "./cleaning.ts";
 import type {
   DocumentBlock,
   ExtractedQuoteDocument,
@@ -218,5 +219,5 @@ export async function extractQuoteDocx(quoteVersionId: string, bytes: Uint8Array
     issues.push({ code: "DOCX_NO_TEXT", message: "No extractable text was found in this Word document." });
   }
 
-  return { quoteVersionId, blocks, issues };
+  return { quoteVersionId, blocks: cleanDocumentBlocks(blocks), issues };
 }
