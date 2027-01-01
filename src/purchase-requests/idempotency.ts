@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { findOrganizationMembership, type AuthenticatedActor } from "../auth/organization-access.ts";
+import { claimIdempotencyKey, completeIdempotencyKey } from "../db/idempotency.ts";
 import { createPurchaseRequest, type PurchaseRequestInput, type PurchaseRequestSummary } from "./storage.ts";
 
 type PurchaseRequestOutcome =
@@ -37,48 +38,16 @@ async function createOrReplay(
     return { result: null, replayed: false };
   }
 
-  const scope = [membership.organizationId, membership.userId, operation, key];
-  const requestFingerprint = fingerprint(input);
-  const claim = await client.query(
-    `INSERT INTO idempotency_records (organization_id, user_id, operation, idempotency_key, request_fingerprint, expires_at)
-     VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP + INTERVAL '24 hours')
-     ON CONFLICT (organization_id, user_id, operation, idempotency_key) DO UPDATE
-     SET request_fingerprint = EXCLUDED.request_fingerprint,
-         result = NULL,
-         state = 'pending',
-         expires_at = EXCLUDED.expires_at
-     WHERE idempotency_records.expires_at <= CURRENT_TIMESTAMP
-     RETURNING idempotency_key`,
-    [...scope, requestFingerprint],
-  );
-
-  if (claim.rowCount === 0) {
-    // A concurrent create can finish while the claim waits. Check current membership before replaying.
-    const { rows: [existing] } = await client.query<{
-      requestFingerprint: string;
-      result: PurchaseRequestSummary | null;
-    }>(
-      `SELECT record.request_fingerprint AS "requestFingerprint", record.result
-       FROM idempotency_records AS record
-       JOIN memberships AS membership
-         ON membership.organization_id = record.organization_id AND membership.user_id = record.user_id
-       WHERE record.organization_id = $1 AND record.user_id = $2
-         AND record.operation = $3 AND record.idempotency_key = $4
-       FOR KEY SHARE OF membership`,
-      scope,
-    );
-
-    if (!existing) {
-      return { result: null, replayed: false };
-    }
-    if (existing.requestFingerprint !== requestFingerprint) {
-      return { conflict: true };
-    }
-    if (!existing.result) {
-      throw new Error("The idempotency record has no completed purchase request.");
-    }
-
-    return { result: existing.result, replayed: true };
+  const scope = { organizationId: membership.organizationId, userId: membership.userId, operation, key };
+  const claim = await claimIdempotencyKey<PurchaseRequestSummary>(client, scope, fingerprint(input));
+  if (claim.state === "forbidden") {
+    return { result: null, replayed: false };
+  }
+  if (claim.state === "conflict") {
+    return { conflict: true };
+  }
+  if (claim.state === "replayed") {
+    return { result: claim.result, replayed: true };
   }
 
   const result = await createPurchaseRequest(client, actor, organizationId, input);
@@ -86,15 +55,7 @@ async function createOrReplay(
     return { result: null, replayed: false };
   }
 
-  const completion = await client.query(
-    `UPDATE idempotency_records
-     SET result = $5::jsonb, state = 'completed'
-     WHERE organization_id = $1 AND user_id = $2 AND operation = $3 AND idempotency_key = $4`,
-    [...scope, JSON.stringify(result)],
-  );
-  if (completion.rowCount !== 1) {
-    throw new Error("Could not record the purchase request result.");
-  }
+  await completeIdempotencyKey(client, scope, result);
 
   return { result, replayed: false };
 }

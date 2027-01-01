@@ -2,6 +2,7 @@ import express from "express";
 import { isUuid, type AuthenticatedActor } from "./auth/organization-access.ts";
 import { createPostgresPool } from "./db/connection.ts";
 import { createPurchaseRequestsRouter } from "./purchase-requests/router.ts";
+import { createQuoteUploadsRouter } from "./quotes/router.ts";
 
 const host = "127.0.0.1";
 const port = 3000;
@@ -27,6 +28,7 @@ function getDatabase() {
   return database;
 }
 
+app.use("/purchase-requests/:purchaseRequestId/quotes", createQuoteUploadsRouter(localActor, getDatabase));
 app.use("/purchase-requests", createPurchaseRequestsRouter(localActor, getDatabase));
 
 app.use((_request, response) => {
