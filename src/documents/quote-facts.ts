@@ -41,7 +41,7 @@ const factFields = new Map<string, FactField>([
 ]);
 const currencies = new Set(Intl.supportedValuesOf("currency"));
 
-function cellText(cell: ExtractedText): string {
+export function readCellText(cell: ExtractedText): string {
   return (cell.cleanedText ?? cell.originalText).trim().replace(/\s+/g, " ");
 }
 
@@ -101,7 +101,7 @@ function prepareFacts(row: ExtractedTableRow, columns: readonly ProductColumn[])
   for (const column of columns) {
     const cell = row.cells[column.index];
     if (!cell) continue;
-    const text = cellText(cell);
+    const text = readCellText(cell);
     if (!text) continue;
 
     const normalized = normalizeFact(text, column);
@@ -128,33 +128,49 @@ function prepareFacts(row: ExtractedTableRow, columns: readonly ProductColumn[])
   return facts;
 }
 
-function prepareTable(table: TableBlock, blockPosition: number): PreparedLineItem[] {
-  if (table.headers.length !== 1 || table.headers[0].readability !== "readable") return [];
+function normalizeHeader(header: string): string {
+  return header.toLowerCase().replace(/\./g, "");
+}
 
-  const headers = table.headers[0].cells.map((cell) => cellText(cell).toLowerCase().replace(/\./g, ""));
+export function readProductTable(table: TableBlock): {
+  headers: string[];
+  rows: { row: ExtractedTableRow; modelName: string }[];
+} | null {
+  if (table.headers.length !== 1 || table.headers[0].readability !== "readable") return null;
+
+  const headers = table.headers[0].cells.map(readCellText);
+  const normalizedHeaders = headers.map(normalizeHeader);
   const modelColumns = modelHeaders.flatMap((header) => {
-    const index = headers.indexOf(header);
+    const index = normalizedHeaders.indexOf(header);
     return index === -1 ? [] : [index];
   });
-  const columns = headers.map(factColumn).filter((column) => column !== null);
-  if (modelColumns.length === 0 || columns.length === 0) return [];
+  if (modelColumns.length === 0) return null;
 
-  const items: PreparedLineItem[] = [];
+  const rows: { row: ExtractedTableRow; modelName: string }[] = [];
   for (const row of table.rows) {
     if (row.readability !== "readable" || row.cells.length !== headers.length) continue;
-    const modelName = modelColumns.map((index) => cellText(row.cells[index])).find(Boolean);
+    const modelName = modelColumns.map((index) => readCellText(row.cells[index])).find(Boolean);
     if (!modelName || /^(?:sub\s*total|grand total|total|notes?|tax|vat|discount|shipping|delivery)\s*:?$/i.test(modelName)) {
       continue;
     }
-
-    items.push({
-      blockPosition,
-      source: row.source,
-      modelName,
-      facts: prepareFacts(row, columns),
-    });
+    rows.push({ row, modelName });
   }
-  return items;
+  return { headers, rows };
+}
+
+function prepareTable(table: TableBlock, blockPosition: number): PreparedLineItem[] {
+  const products = readProductTable(table);
+  if (!products) return [];
+
+  const columns = products.headers.map(normalizeHeader).map(factColumn).filter((column) => column !== null);
+  if (columns.length === 0) return [];
+
+  return products.rows.map(({ row, modelName }) => ({
+    blockPosition,
+    source: row.source,
+    modelName,
+    facts: prepareFacts(row, columns),
+  }));
 }
 
 export function prepareQuoteLineItems(document: ExtractedQuoteDocument): PreparedLineItem[] {
