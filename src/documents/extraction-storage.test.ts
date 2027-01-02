@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import type { PoolClient } from "pg";
 import { createPostgresPool } from "../db/connection.ts";
 import { createQuoteWithProcessingJob } from "../quotes/storage.ts";
 import type { ExtractedQuoteDocument, ExtractedTableRow } from "./blocks.ts";
+import { buildQuoteChunks } from "./chunks.ts";
 import { cleanDocumentBlocks } from "./cleaning.ts";
 import { saveQuoteExtraction } from "./extraction-storage.ts";
 import { requestModelFactProposals } from "./model-facts.ts";
 import { prepareQuoteLineItems } from "./quote-facts.ts";
 
-const targetMigration = "20270101000000_store_quote_extractions";
+const targetMigration = "20270102000000_store_quote_chunks";
 const tableSource = { kind: "table", format: "pdf", pageNumber: 2, tableNumber: 1 } as const;
 
 function tableRow(rowNumber: number, cells: readonly string[]): ExtractedTableRow {
@@ -107,6 +108,11 @@ test("T19 PostgreSQL extraction storage", { timeout: 60_000 }, async (suite) => 
         const otherQuote = await createQuoteWithProcessingJob(client, actor, organizationId, requestId, input);
         assert.ok(quote && otherQuote);
         const document = quotation(quote.quoteVersionId);
+        const readChunks = async (versionId: string, generation: number) => (await client.query(
+          `SELECT id, block_position, row_number, chunk_type, text, content_hash, source_locators, index_status
+           FROM chunk_records WHERE quote_version_id = $1 AND generation = $2 ORDER BY block_position, row_number`,
+          [versionId, generation],
+        )).rows;
 
         await suite.test("round-trips blocks, configurations and precise evidence", async () => {
           assert.deepEqual(await saveQuoteExtraction(client, document, 1), { factsRevision: 1, changed: true });
@@ -142,6 +148,20 @@ test("T19 PostgreSQL extraction storage", { timeout: 60_000 }, async (suite) => 
         });
 
         await suite.test("reuses the records and revision on an identical retry", async () => {
+          const chunks = await readChunks(quote.quoteVersionId, 1);
+          assert.ok(chunks.some((chunk) => chunk.chunk_type === "product_row"));
+          assert.deepEqual(chunks.map(({ id, ...chunk }) => {
+            assert.match(id, /^[a-f\d-]{36}$/);
+            return chunk;
+          }), buildQuoteChunks(document).map(({ chunkType, text, sources }) => ({
+            block_position: sources[0].blockPosition,
+            row_number: sources[0].location.kind === "table_row" ? sources[0].location.rowNumber : 0,
+            chunk_type: chunkType,
+            text,
+            content_hash: createHash("sha256").update(text).digest("hex"),
+            source_locators: sources,
+            index_status: "pending",
+          })));
           const readIds = () => client.query(
             `SELECT id FROM document_blocks WHERE quote_version_id = $1
              UNION ALL SELECT id FROM line_items WHERE quote_version_id = $1
@@ -153,6 +173,7 @@ test("T19 PostgreSQL extraction storage", { timeout: 60_000 }, async (suite) => 
           assert.ok(before.rowCount);
           assert.deepEqual(await saveQuoteExtraction(client, document, 1), { factsRevision: 1, changed: false });
           assert.deepEqual((await readIds()).rows, before.rows);
+          assert.deepEqual(await readChunks(quote.quoteVersionId, 1), chunks);
           await assert.rejects(saveQuoteExtraction(client, document, 2), /current quote version generation/);
         });
 
@@ -195,8 +216,16 @@ test("T19 PostgreSQL extraction storage", { timeout: 60_000 }, async (suite) => 
         });
 
         await suite.test("enforces version and generation boundaries for linked evidence", async () => {
+          const original = await readChunks(quote.quoteVersionId, 1);
           await client.query("UPDATE quote_versions SET processing_generation = 2 WHERE id = $1", [quote.quoteVersionId]);
           assert.deepEqual(await saveQuoteExtraction(client, document, 2), { factsRevision: 2, changed: true });
+          const next = await readChunks(quote.quoteVersionId, 2);
+          const other = await readChunks(otherQuote.quoteVersionId, 1);
+          assert.equal(next.length, original.length);
+          assert.equal(other.length, original.length);
+          assert.equal(new Set([...original, ...next, ...other].map((chunk) => chunk.id)).size,
+            original.length + next.length + other.length);
+          assert.deepEqual(await readChunks(quote.quoteVersionId, 1), original);
           const { rows: [oldFact] } = await client.query(
             "SELECT id FROM quote_facts WHERE quote_version_id = $1 AND generation = 1 LIMIT 1",
             [quote.quoteVersionId],
@@ -211,6 +240,32 @@ test("T19 PostgreSQL extraction storage", { timeout: 60_000 }, async (suite) => 
               [oldFact.id, item.id],
             ), { code: "23503", constraint: "quote_facts_line_item_id_quote_version_id_generation_fkey" });
           }
+        });
+
+        await suite.test("T23 resets changed chunks and retains removed sources for cleanup", async () => {
+          const changedQuote = await createQuoteWithProcessingJob(client, actor, organizationId, requestId, input);
+          assert.ok(changedQuote);
+          const versionId = changedQuote.quoteVersionId;
+          const original = quotation(versionId);
+          await saveQuoteExtraction(client, original, 1);
+          await client.query("UPDATE chunk_records SET index_status = 'indexed' WHERE quote_version_id = $1", [versionId]);
+          const indexed = await readChunks(versionId, 1);
+          await saveQuoteExtraction(client, original, 1);
+          assert.deepEqual(await readChunks(versionId, 1), indexed);
+
+          await saveQuoteExtraction(client, quotation(versionId, "64 GB"), 1);
+          const changed = await readChunks(versionId, 1);
+          assert.deepEqual(changed.map((chunk) => chunk.id), indexed.map((chunk) => chunk.id));
+          const changedChunks = changed.filter((chunk, index) => chunk.content_hash !== indexed[index].content_hash);
+          assert.equal(changedChunks.length, 1);
+          assert.equal(changedChunks[0].index_status, "pending");
+          assert.match(changedChunks[0].text, /64 GB/);
+
+          await saveQuoteExtraction(client, { ...original, blocks: original.blocks.slice(0, 1) }, 1);
+          const remaining = await readChunks(versionId, 1);
+          assert.deepEqual(remaining, changed.map((chunk) => chunk.chunk_type === "product_row"
+            ? { ...chunk, index_status: "obsolete" }
+            : chunk));
         });
 
         await suite.test("T20 links verified prose to its line item and keeps it on a model-free retry", async () => {

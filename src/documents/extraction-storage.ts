@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { isUuid } from "../auth/organization-access.ts";
 import type { ExtractedQuoteDocument } from "./blocks.ts";
+import { writeQuoteChunks } from "./chunk-storage.ts";
 import { validateModelFactProposals } from "./model-facts.ts";
 import { prepareQuoteLineItems, type PreparedLineItem } from "./quote-facts.ts";
 
@@ -113,6 +114,7 @@ export async function writeQuoteExtraction(
     throw new Error("The extraction does not belong to the current quote version generation.");
   }
   if (version.extraction_fingerprint === fingerprint) {
+    if (version.status === "processing") await writeQuoteChunks(client, document, generation);
     const changed = version.status === "processing" && await appendModelFacts(client, scope, items, assistedFacts);
     const factsRevision = changed
       ? await updateFactsRevision(client, document.quoteVersionId, fingerprint)
@@ -184,6 +186,7 @@ export async function writeQuoteExtraction(
     [...scope, JSON.stringify(facts)],
   );
   await appendModelFacts(client, scope, items, assistedFacts);
+  await writeQuoteChunks(client, document, generation);
   const factsRevision = await updateFactsRevision(client, document.quoteVersionId, fingerprint);
   return { factsRevision, changed: true };
 }

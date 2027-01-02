@@ -139,11 +139,38 @@ model QuoteVersion {
   documentBlocks       DocumentBlock[]
   lineItems            LineItem[]
   facts                QuoteFact[]
+  chunks               ChunkRecord[]
 
   @@unique([quoteId, versionNumber])
   @@unique([id, quoteId])
   @@index([supersedesVersionId, quoteId])
   @@map("quote_versions")
+}
+
+model ChunkRecord {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quoteVersionId String           @map("quote_version_id") @db.Uuid
+  generation     Int
+  blockPosition  Int              @map("block_position")
+  rowNumber      Int              @map("row_number")
+  chunkType      String           @map("chunk_type")
+  text           String
+  contentHash    String           @map("content_hash") @db.VarChar(64)
+  sourceLocators Json             @map("source_locators") @db.JsonB
+  indexStatus    ChunkIndexStatus @default(PENDING) @map("index_status")
+  quoteVersion   QuoteVersion     @relation(fields: [quoteVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([quoteVersionId, generation, blockPosition, rowNumber], map: "chunk_records_scope_source_key")
+  @@index([quoteVersionId, generation, indexStatus], map: "chunk_records_scope_status_idx")
+  @@map("chunk_records")
+}
+
+enum ChunkIndexStatus {
+  PENDING  @map("pending")
+  INDEXED  @map("indexed")
+  OBSOLETE @map("obsolete")
+
+  @@map("chunk_index_status")
 }
 
 model DocumentBlock {

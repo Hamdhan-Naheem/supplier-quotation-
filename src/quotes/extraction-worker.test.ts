@@ -7,13 +7,14 @@ import { test } from "node:test";
 import JSZip from "jszip";
 import type { PoolClient } from "pg";
 import { createPostgresPool } from "../db/connection.ts";
+import { prepareStoredQuoteChunks } from "../documents/chunk-storage.ts";
 import { requestOpenAIQuoteFactProposals } from "../documents/openai-fact-proposer.ts";
 import { processNextQuoteJob } from "./extraction-worker.ts";
 import { saveQuoteOriginal } from "./original-files.ts";
 import { claimNextQuoteJob, finishQuoteJob, renewQuoteJobLease } from "./processing-jobs.ts";
 import { createQuoteWithProcessingJob } from "./storage.ts";
 
-const targetMigration = "20270101000000_store_quote_extractions";
+const targetMigration = "20270102000000_store_quote_chunks";
 
 async function migrateTestSchema(client: PoolClient) {
   const directory = new URL("../../prisma/migrations/", import.meta.url);
@@ -169,7 +170,29 @@ test("T21 quotation extraction worker", { timeout: 60_000 }, async (suite) => {
 
           await suite.test("extracts a PDF and keeps the version processing for indexing", async () => {
             const quote = await enqueue();
+        assert.equal(await prepareStoredQuoteChunks(client, quote.quoteVersionId), null);
             assert.deepEqual(await processNextQuoteJob(client, options), { jobId: quote.jobId, state: "completed" });
+        const readChunks = async () => (await client.query(
+          "SELECT id, generation, chunk_type, index_status, source_locators, text FROM chunk_records WHERE quote_version_id = $1",
+          [quote.quoteVersionId],
+        )).rows;
+        const chunks = await readChunks();
+        assert.equal(chunks.length, 1);
+        const [{ id, ...chunk }] = chunks;
+        assert.ok(id);
+        assert.equal(chunk.generation, 1);
+        assert.equal(chunk.chunk_type, "paragraph");
+        assert.equal(chunk.index_status, "pending");
+        assert.equal(chunk.text, "Prices exclude tax.");
+        assert.equal(chunk.source_locators[0].location.pageNumber, 1);
+
+        // Model a quote whose extraction was saved before the chunk table existed.
+        await client.query("DELETE FROM chunk_records WHERE quote_version_id = $1", [quote.quoteVersionId]);
+        assert.deepEqual(await prepareStoredQuoteChunks(client, quote.quoteVersionId), { generation: 1, chunkCount: 1 });
+        const prepared = await readChunks();
+        assert.deepEqual(prepared, [{ ...chunk, id: prepared[0]?.id }]);
+        assert.deepEqual(await prepareStoredQuoteChunks(client, quote.quoteVersionId), { generation: 1, chunkCount: 1 });
+        assert.deepEqual(await readChunks(), prepared);
             const { rows: [saved] } = await client.query(
               `SELECT version.status, version.facts_revision, job.state, job.lease_owner,
                       block.content->>'cleanedText' AS text
