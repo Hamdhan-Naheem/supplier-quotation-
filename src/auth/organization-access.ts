@@ -14,6 +14,11 @@ export function isUuid(value: string): boolean {
   return uuidPattern.test(value);
 }
 
+export function readLocalActor(): AuthenticatedActor | null {
+  const userId = process.env.LOCAL_USER_ID?.trim();
+  return process.env.NODE_ENV === "development" && userId && isUuid(userId) ? { userId } : null;
+}
+
 export async function findOrganizationMembership(
   database: Pick<Pool, "query">,
   actor: AuthenticatedActor,

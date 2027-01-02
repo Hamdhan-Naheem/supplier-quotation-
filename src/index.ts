@@ -1,5 +1,5 @@
 import express from "express";
-import { isUuid, type AuthenticatedActor } from "./auth/organization-access.ts";
+import { readLocalActor } from "./auth/organization-access.ts";
 import { createPostgresPool } from "./db/connection.ts";
 import { createPurchaseRequestsRouter } from "./purchase-requests/router.ts";
 import { createQuoteUploadsRouter } from "./quotes/router.ts";
@@ -15,9 +15,7 @@ app.get("/health", (_request, response) => {
   response.status(200).json({ status: "ok" });
 });
 
-const localUserId = process.env.LOCAL_USER_ID?.trim();
-const localActor: AuthenticatedActor | null =
-  process.env.NODE_ENV === "development" && localUserId && isUuid(localUserId) ? { userId: localUserId } : null;
+const localActor = readLocalActor();
 let database: ReturnType<typeof createPostgresPool> | undefined;
 
 function getDatabase() {
