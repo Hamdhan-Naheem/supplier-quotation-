@@ -7,7 +7,7 @@
     "start": "node --env-file-if-exists=.env src/index.ts",
     "worker": "node --env-file-if-exists=.env src/worker.ts",
     "chunks:prepare": "node --env-file-if-exists=.env src/documents/prepare-chunks.ts",
-    "typecheck": "tsc --noEmit --allowImportingTsExtensions --strict --module nodenext --target es2023 --lib es2023,dom,dom.iterable --types node src/index.ts src/worker.ts src/db/check.ts src/auth/check.ts src/auth/seed-local-identity.ts src/purchase-requests/check.ts src/documents/blocks.test.ts src/documents/cleaning.test.ts src/documents/chunks.test.ts src/documents/docx.test.ts src/documents/pdf.test.ts src/documents/extraction-storage.test.ts src/documents/model-facts.test.ts src/documents/prepare-chunks.ts src/quotes/extraction-worker.test.ts prisma.config.ts",
+    "typecheck": "tsc --noEmit --allowImportingTsExtensions --strict --module nodenext --target es2023 --lib es2023,dom,dom.iterable --types node src/index.ts src/worker.ts src/db/check.ts src/auth/check.ts src/auth/seed-local-identity.ts src/purchase-requests/check.ts src/documents/blocks.test.ts src/documents/cleaning.test.ts src/documents/chunks.test.ts src/documents/docx.test.ts src/documents/pdf.test.ts src/documents/extraction-storage.test.ts src/documents/model-facts.test.ts src/documents/openai-embeddings.test.ts src/documents/prepare-chunks.ts src/quotes/extraction-worker.test.ts prisma.config.ts",
     "db:check": "node --env-file-if-exists=.env src/db/check.ts",
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
