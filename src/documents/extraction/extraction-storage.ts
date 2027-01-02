@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
-import { isUuid } from "../auth/organization-access.ts";
-import type { ExtractedQuoteDocument } from "./blocks.ts";
-import { writeQuoteChunks } from "./chunk-storage.ts";
+import { isUuid } from "../../auth/organization-access.ts";
+import { writeQuoteChunks } from "../../rag/chunking/chunk-storage.ts";
+import type { ExtractedQuoteDocument } from "../parsing/blocks.ts";
 import { validateModelFactProposals } from "./model-facts.ts";
 import { prepareQuoteLineItems, type PreparedLineItem } from "./quote-facts.ts";
 

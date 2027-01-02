@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
-import type { ExtractedQuoteDocument } from "../documents/blocks.ts";
-import { extractQuoteDocx } from "../documents/docx.ts";
-import { extractQuotePdf, PdfPageLimitError } from "../documents/pdf.ts";
+import type { ExtractedQuoteDocument } from "../documents/parsing/blocks.ts";
+import { extractQuoteDocx } from "../documents/parsing/docx.ts";
+import { extractQuotePdf, PdfPageLimitError } from "../documents/parsing/pdf.ts";
 import { openQuoteOriginal } from "./original-files.ts";
 import {
   claimNextQuoteJob,

@@ -1,4 +1,4 @@
-import type { ExtractedQuoteDocument, TextSourceLocation } from "./blocks.ts";
+import type { ExtractedQuoteDocument, TextSourceLocation } from "../parsing/blocks.ts";
 import { prepareQuoteLineItems, type PreparedLineItem } from "./quote-facts.ts";
 
 const fields = ["ram", "warranty"] as const;

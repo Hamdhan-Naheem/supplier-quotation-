@@ -1,4 +1,4 @@
-import type { ExtractedQuoteDocument, ExtractedTableRow, ExtractedText, TableBlock } from "./blocks.ts";
+import type { ExtractedQuoteDocument, ExtractedTableRow, ExtractedText, TableBlock } from "../parsing/blocks.ts";
 
 type FactField = "ram" | "warranty" | "quantity" | "unit_price" | "total_price" | "quoted_price";
 type EvidenceStatus = "supported" | "ambiguous" | "conflicting";

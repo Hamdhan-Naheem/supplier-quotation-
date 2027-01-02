@@ -3,11 +3,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import type { PoolClient } from "pg";
-import { createPostgresPool } from "../db/connection.ts";
-import { createQuoteWithProcessingJob } from "../quotes/storage.ts";
-import type { ExtractedQuoteDocument, ExtractedTableRow } from "./blocks.ts";
-import { buildQuoteChunks } from "./chunks.ts";
-import { cleanDocumentBlocks } from "./cleaning.ts";
+import { createPostgresPool } from "../../db/connection.ts";
+import { createQuoteWithProcessingJob } from "../../quotes/storage.ts";
+import { buildQuoteChunks } from "../../rag/chunking/chunks.ts";
+import type { ExtractedQuoteDocument, ExtractedTableRow } from "../parsing/blocks.ts";
+import { cleanDocumentBlocks } from "../parsing/cleaning.ts";
 import { saveQuoteExtraction } from "./extraction-storage.ts";
 import { requestModelFactProposals } from "./model-facts.ts";
 import { prepareQuoteLineItems } from "./quote-facts.ts";
@@ -48,7 +48,7 @@ function quotation(quoteVersionId: string, ram = " 16  GB DDR5 "): ExtractedQuot
 }
 
 async function applyMigrations(client: PoolClient) {
-  const directory = new URL("../../prisma/migrations/", import.meta.url);
+  const directory = new URL("../../../prisma/migrations/", import.meta.url);
   const entries = await readdir(directory, { withFileTypes: true });
   const batches = entries
     .filter((entry) => entry.isDirectory() && entry.name <= targetMigration)

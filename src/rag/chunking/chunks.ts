@@ -1,5 +1,5 @@
-import type { ExtractedQuoteDocument, ExtractedTableRow, TableRowSourceLocation, TextSourceLocation } from "./blocks.ts";
-import { readCellText, readProductTable } from "./quote-facts.ts";
+import type { ExtractedQuoteDocument, ExtractedTableRow, TableRowSourceLocation, TextSourceLocation } from "../../documents/parsing/blocks.ts";
+import { readCellText, readProductTable } from "../../documents/extraction/quote-facts.ts";
 
 type ChunkSource = { blockPosition: number; location: TextSourceLocation | TableRowSourceLocation };
 

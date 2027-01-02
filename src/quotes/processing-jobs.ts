@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
-import type { ExtractedQuoteDocument, SourceLocation } from "../documents/blocks.ts";
-import { writeQuoteExtraction } from "../documents/extraction-storage.ts";
+import { writeQuoteExtraction } from "../documents/extraction/extraction-storage.ts";
+import type { ExtractedQuoteDocument, SourceLocation } from "../documents/parsing/blocks.ts";
 
 export const quoteJobLeaseMs = 60_000;
 

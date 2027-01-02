@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { createPostgresPool } from "./db/connection.ts";
-import { requestOpenAIQuoteFactProposals } from "./documents/openai-fact-proposer.ts";
+import { requestOpenAIQuoteFactProposals } from "./documents/extraction/openai-fact-proposer.ts";
 import { processNextQuoteJob } from "./quotes/extraction-worker.ts";
 import { getQuoteMaxUploadBytes, getQuoteOriginalsDirectory } from "./quotes/original-files.ts";
 

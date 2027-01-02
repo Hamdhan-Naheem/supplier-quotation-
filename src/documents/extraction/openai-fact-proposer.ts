@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import type { ExtractedQuoteDocument } from "./blocks.ts";
+import type { ExtractedQuoteDocument } from "../parsing/blocks.ts";
 import { modelFactLimits, requestModelFactProposals } from "./model-facts.ts";
 
 const model = "gpt-6-luna";

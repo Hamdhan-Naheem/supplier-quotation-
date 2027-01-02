@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { DocumentBlock, ExtractedQuoteDocument, TableBlock, TableRowSourceLocation } from "./blocks.ts";
+import type { DocumentBlock, ExtractedQuoteDocument, TableBlock, TableRowSourceLocation } from "../../documents/parsing/blocks.ts";
 import { buildQuoteChunks } from "./chunks.ts";
-import { prepareQuoteLineItems } from "./quote-facts.ts";
+import { prepareQuoteLineItems } from "../../documents/extraction/quote-facts.ts";
 
 const quoteVersionId = "814ea170-5ea8-4ddd-82f0-da82bdbb23f4";
 

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
-import type { DocumentBlock, ExtractedQuoteDocument } from "./blocks.ts";
+import type { DocumentBlock, ExtractedQuoteDocument } from "../../documents/parsing/blocks.ts";
 import { buildQuoteChunks } from "./chunks.ts";
 
 // The caller holds the quote version lock until this transaction commits.

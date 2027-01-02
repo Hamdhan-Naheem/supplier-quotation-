@@ -1,5 +1,5 @@
-import { isUuid } from "../auth/organization-access.ts";
-import { createPostgresPool } from "../db/connection.ts";
+import { isUuid } from "../../auth/organization-access.ts";
+import { createPostgresPool } from "../../db/connection.ts";
 import { prepareStoredQuoteChunks } from "./chunk-storage.ts";
 
 async function main() {

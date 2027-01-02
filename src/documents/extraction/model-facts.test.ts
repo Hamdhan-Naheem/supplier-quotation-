@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ExtractedQuoteDocument, ExtractedTableRow } from "./blocks.ts";
+import type { ExtractedQuoteDocument, ExtractedTableRow } from "../parsing/blocks.ts";
 import { modelFactLimits, requestModelFactProposals, validateModelFactProposals } from "./model-facts.ts";
 import { requestOpenAIQuoteFactProposals } from "./openai-fact-proposer.ts";
 import { prepareQuoteLineItems } from "./quote-facts.ts";
