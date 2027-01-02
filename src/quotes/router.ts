@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import express, { type ErrorRequestHandler, type Response } from "express";
 import type { Pool } from "pg";
 import { isUuid, type AuthenticatedActor } from "../auth/organization-access.ts";
-import { getQuoteOriginalsDirectory, validateQuoteOriginal } from "./original-files.ts";
+import { getQuoteMaxUploadBytes, getQuoteOriginalsDirectory, validateQuoteOriginal } from "./original-files.ts";
 import { uploadQuote, type UploadRejection } from "./upload.ts";
 
 type UploadOptions = {
@@ -49,7 +49,7 @@ const uploadFailures: Record<UploadRejection, { status: number; code: string; me
 function defaultUploadOptions(): UploadOptions {
   return {
     directory: getQuoteOriginalsDirectory(),
-    maxBytes: Number(process.env.QUOTE_MAX_UPLOAD_BYTES ?? 10 * 1024 * 1024),
+    maxBytes: getQuoteMaxUploadBytes(),
   };
 }
 

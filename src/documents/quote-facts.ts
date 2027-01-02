@@ -15,7 +15,7 @@ type PreparedFact = {
   source: ExtractedTableRow["source"] & { columnNumber: number };
 };
 
-type PreparedLineItem = {
+export type PreparedLineItem = {
   blockPosition: number;
   source: ExtractedTableRow["source"];
   modelName: string;

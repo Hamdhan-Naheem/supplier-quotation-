@@ -8,6 +8,7 @@ import { createQuoteWithProcessingJob } from "../quotes/storage.ts";
 import type { ExtractedQuoteDocument, ExtractedTableRow } from "./blocks.ts";
 import { cleanDocumentBlocks } from "./cleaning.ts";
 import { saveQuoteExtraction } from "./extraction-storage.ts";
+import { requestModelFactProposals } from "./model-facts.ts";
 import { prepareQuoteLineItems } from "./quote-facts.ts";
 
 const targetMigration = "20270101000000_store_quote_extractions";
@@ -210,6 +211,64 @@ test("T19 PostgreSQL extraction storage", { timeout: 60_000 }, async (suite) => 
               [oldFact.id, item.id],
             ), { code: "23503", constraint: "quote_facts_line_item_id_quote_version_id_generation_fkey" });
           }
+        });
+
+        await suite.test("T20 links verified prose to its line item and keeps it on a model-free retry", async () => {
+          const proseQuote = await createQuoteWithProcessingJob(client, actor, organizationId, requestId, input);
+          assert.ok(proseQuote);
+          const source = { kind: "paragraph", format: "pdf", pageNumber: 3 } as const;
+          const evidence = "The Latitude 5450 comes with a three-year warranty.";
+          const proseDocument: ExtractedQuoteDocument = {
+            quoteVersionId: proseQuote.quoteVersionId,
+            blocks: cleanDocumentBlocks([
+              {
+                kind: "table",
+                source: tableSource,
+                headers: [tableRow(1, ["Model", "Warranty"])],
+                rows: [tableRow(2, ["Latitude 5450", ""])],
+              },
+              { kind: "paragraph", source, originalText: evidence },
+            ]),
+          };
+          assert.deepEqual(await saveQuoteExtraction(client, proseDocument, 1), { factsRevision: 1, changed: true });
+          const proposed = await requestModelFactProposals(proseDocument, async () => ({
+            proposals: [{ sourceId: "p2", field: "warranty", value: 36, unit: "month", evidence }],
+          }));
+          assert.equal(proposed.status, "completed");
+          assert.deepEqual(await saveQuoteExtraction(client, proseDocument, 1, proposed.output), {
+            factsRevision: 2,
+            changed: true,
+          });
+
+          const readFacts = () => client.query(
+            `SELECT fact.id, item.model_name, fact.raw_text, fact.normalized_value, fact.unit,
+                    fact.source_locator, evidence.position AS evidence_position, product.position AS product_position
+             FROM quote_facts AS fact
+             JOIN line_items AS item ON item.id = fact.line_item_id
+             JOIN document_blocks AS evidence ON evidence.id = fact.document_block_id
+             JOIN document_blocks AS product ON product.id = item.document_block_id
+             WHERE fact.quote_version_id = $1`,
+            [proseQuote.quoteVersionId],
+          );
+          const { rows } = await readFacts();
+          assert.equal(rows.length, 1);
+          const [{ id, ...fact }] = rows;
+          assert.ok(id);
+          assert.deepEqual(fact, {
+            model_name: "Latitude 5450",
+            raw_text: evidence,
+            normalized_value: 36,
+            unit: "month",
+            source_locator: source,
+            evidence_position: 2,
+            product_position: 1,
+          });
+          assert.deepEqual(await saveQuoteExtraction(client, proseDocument, 1, proposed.output), {
+            factsRevision: 2,
+            changed: false,
+          });
+          assert.deepEqual(await saveQuoteExtraction(client, proseDocument, 1), { factsRevision: 2, changed: false });
+          assert.deepEqual((await readFacts()).rows, rows);
         });
       } finally {
         await client.query("RESET search_path");

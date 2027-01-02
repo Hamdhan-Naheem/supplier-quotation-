@@ -206,6 +206,10 @@ export function getQuoteOriginalsDirectory(): string {
   return process.env.QUOTE_ORIGINALS_DIRECTORY?.trim() || join(homedir(), ".supplier-quotation", "originals");
 }
 
+export function getQuoteMaxUploadBytes(): number {
+  return Number(process.env.QUOTE_MAX_UPLOAD_BYTES ?? 10 * 1024 * 1024);
+}
+
 function quoteOriginalPath(directory: string, fileKey: string): string | null {
   if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.(?:pdf|docx)$/.test(fileKey)) {
     return null;
